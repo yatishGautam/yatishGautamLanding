@@ -66,7 +66,8 @@ const colors=['#157064','#e59c45','#7566b5','#d65c54','#4675a6','#809845','#b974
 function choose(c){selected=c;$('pick').value=c;inspect();$('check').scrollIntoView({behavior:'smooth'})}
 function inspect(){
  if(!result)return
- const p=result.list.find(x=>x.c===selected);if(!p)return
+ const p=result.list.find(x=>x.c===selected);if(!p){put('numbers','');put('preview','');put('hint','Choose a category with a budget or recorded activity.');return}
+ for(const el of $('rows').children)el.classList.toggle('selected',el.dataset.category===selected)
  put('numbers','');const amount=$('amount'),cost=cents(Number(amount.value))
  const space=p.saved??p.monthLeft
  figure($('numbers'),'Spent',p.spent);figure($('numbers'),'Pending',p.hold);figure($('numbers'),'Saved left',p.saved)
@@ -77,14 +78,14 @@ function inspect(){
  figure(values,mode+' budget',p.plan);figure(values,cost?'After price':'Period left',after(p.left))
  figure(values,p.saved==null?'Month left':'Reserve left',after(space))
  const gap=after(space)
- const message=gap==null?'No monthly allocation for this period.':gap<0?'Short by '+cash(-gap)+'. Wait or identify a funded category to reduce.':after(p.left)<0&&mode==='week'?'Above weekly pace. Check whether this covers later weeks.':p.saved!=null&&after(p.monthLeft)<0?'Earlier reserves cover the monthly gap.':'Check upcoming bills before spending.'
- node(out,'p',message,gap<0?'red':'')
+ const message=after(p.left)<0&&mode!=='week'&&p.saved===null?'Over the period budget by '+cash(-after(p.left))+'. Identify an offset before buying.':gap==null?'No monthly allocation for this period.':gap<0?'Short by '+cash(-gap)+'. Wait or identify a funded category to reduce.':after(p.left)<0&&mode==='week'?'Above weekly pace. Check whether this covers later weeks.':p.saved!=null&&after(p.monthLeft)<0?'Earlier reserves cover the monthly gap.':'Check upcoming bills before spending.'
+ node(out,'p',message,gap<0||after(p.left)<0?'red':'')
  put('hint',(p.plan==null?'No '+mode+' allocation. ':'')+'Month and reserve balances are as of '+date(result.end)+'. Saved includes this month’s allocation. Preview only.'+(cost>5000?' Allow 48 hours for unplanned nonessentials.':''))
 }
 function render(){
  if(!data)return
  const now=today(),jan=serial(Date.UTC(2027,0,1)),preview=now<jan&&offset===0
- result=board(data,mode,preview?jan:now,offset)
+ result=board(data,mode,Math.max(jan,now),offset)
  const {start,stop,net,pending,cap,used,events,list,issues,pace,monthlyCap,monthSpent}=result
  for(const id of ['week','month','year'])$(id).classList.toggle('active',id===mode)
  $('forward').disabled=offset>=0
@@ -93,12 +94,25 @@ function render(){
  put('total',cash(net));put('stats','')
  figure($('stats'),mode==='week'?'Flexible guide':'Allocation',cap||null);figure($('stats'),'Pending',pending);figure($('stats'),mode==='week'?'Flexible left':'Plan left',cap?cap-used:null)
  put('status','Provisional · '+(events.length?'Recorded activity only.':'No purchases recorded.')+(mode==='week'?' Only five categories use weekly guides.':' Allocations include reserves.')+(monthlyCap&&!preview?' Flexible month: '+cash(monthSpent)+' of '+cash(monthlyCap)+' · '+cash(Math.abs(pace))+(pace>0?' above':' below')+' pace.':'')+(mode==='year'?' Future months are not available cash.':'')+(issues?' Review '+issues+' items.':''))
+ put('pace','')
+ if(monthlyCap){
+ const week=mode==='week'?result:board(data,'week',result.end,0)
+ const w=week.list.filter(p=>flex.includes(p.c)&&p.plan!=null)
+ const spent=w.reduce((v,p)=>v+p.spent+p.hold,0)
+ const guide=w.reduce((v,p)=>v+Math.max(0,Math.min(p.left,p.monthLeft)),0)
+ line('pace','Week used',spent)
+ line('pace','Month used',monthSpent)
+ line('pace','Month left',monthlyCap-monthSpent)
+ line('pace','Through Sunday',Math.max(0,Math.min(guide,week.weekly-spent,monthlyCap-monthSpent)))
+ node($('pace'),'small','Five flexible categories through '+date(result.end)+', including pending charges. Monthly caps apply. '+(preview?'Plan preview.':cash(Math.abs(pace))+(pace>0?' above':' below')+' expected pace.'))
+ }else put('pace','No flexible budget for this month.')
  for(const id of ['pick','rows','activity','balances','pie'])put(id,'')
  const total=list.reduce((t,p)=>t+p.gross,0)
  let a=-Math.PI/2,i=0
  for(const p of list){
  node($('pick'),'option',p.c).value=p.c
  const row=node($('rows'),'button','','row')
+ row.dataset.category=p.c
  row.onclick=()=>choose(p.c)
  const name=node(row,'span',p.c)
  node(row,'span',cash(p.spent));node(row,'b',cash(p.left),p.left<0?'red':'')
@@ -109,8 +123,9 @@ function render(){
  shape.setAttribute('fill',color);shape.setAttribute('aria-label',p.c+' '+cash(p.gross));shape.onclick=row.onclick;$('pie').append(shape);a=b
  name.classList.add('swatch'+((i-1)%colors.length))
  }
- $('pie').hidden=!total
+ $('pie').toggleAttribute('hidden',!total)
  put('legend',total?'Tap a slice or category. Purchases '+cash(total)+' before refunds of '+cash(total-net)+'. Rows show net spending.':'The chart appears with the first posted purchase. Tap a category to check a price.')
+ if(!list.some(p=>p.c===selected))selected=list[0]?.c||'Groceries'
  $('pick').value=selected;inspect()
  for(const [label,v] of [['Operating cash',data.cash[0]?.[0]],['After listed bills and cards',data.cash[3]?.[0]],['India trip',data.goals[0]?.[1]],['Emergency fund',data.goals[1]?.[1]],['Parents’ visit',data.goals[2]?.[1]],['Estimated net worth',data.balances[3]]])line('balances',label,Number.isFinite(v)?cents(v):null)
  for(const r of data.funds.filter(r=>r[0]===boundsForFunds(now)))line('balances',r[1],cents(r[6]))
